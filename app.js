@@ -62,19 +62,45 @@ setInterval(() => { sol = solRiktning(Date.now()); if (fokus) ritaTid(); }, 2000
 let platser = [], fler = [], stadP = [];
 const invanare = n => n >= 995000 ? (n / 1e6).toLocaleString('sv-SE', { maximumFractionDigits: n < 1e7 ? 1 : 0 }) + ' miljoner' : tal(+n.toPrecision(2));
 function raknaStader() {
-  const kanda = new Map([...PLATSER, ...FLER].map(p => [p.namn, p]));
+  const kanda = new Map([...PLATSER, ...FLER, ...SJOAR].map(p => [p.namn, p]));
   stadP = (stader || []).filter(x => { const k = kanda.get(x.namn); return !k || k.cc !== x.cc; }).map((x, i) => ({
-    ...x, ...mot(x.lat, x.lon), sort: 's', niva: 3, ordn: i, max: i < 50 ? 50 : i < 200 ? 40 : i < 600 ? 31 : i < 1500 ? 23 : 16,
+    ...x, ...mot(x.lat, x.lon), sort: 's', niva: 3, ordn: i, max: i < 60 ? 24 : i < 200 ? 20 : i < 600 ? 16 : i < 1600 ? 12.5 : 9.5,
     get fakta() { return x.folk ? `Omkring ${invanare(x.folk)} invånare.` : ''; }
   })).filter(p => p.yta > 15);
 }
 function raknaPlatser() {
   byggHem();
   platser = PLATSER.map(p => ({ ...p, ...mot(p.lat, p.lon), niva: 1 })).filter(p => p.yta > 120);
-  fler = FLER.map((p, i) => ({ ...p, ...mot(p.lat, p.lon), niva: 2, ordn: i, max: 62 })).filter(p => p.yta > 60);
+  fler = [...SJOAR.filter(p => p.max > 40), ...FLER, ...SJOAR.filter(p => p.max <= 40)].map((p, i) => ({ max: 32, ...p, ...mot(p.lat, p.lon), niva: 2, ordn: i })).filter(p => p.yta > 60);
   raknaStader();
   document.querySelectorAll('.hemnamn').forEach(e => e.textContent = hem.namn);
 }
+
+// ---------- Var du är ----------
+// Positionen används bara här i webbläsaren och sparas avrundad till ungefär en kilometer.
+const plats = { vald: !!hem && !hem.gps, fragad: false };
+function platsText(vantar) { $('hemA').hidden = vantar; $('hemB').hidden = !vantar; }
+async function platsStart() {
+  if (plats.vald || !navigator.geolocation) return;
+  let st = 'prompt'; try { st = (await navigator.permissions.query({ name: 'geolocation' })).state; } catch {}
+  if (st === 'granted') hamtaPlats(); else if (st === 'prompt' && !hem.gps && lage === 'start') platsText(true);
+}
+function hamtaPlats(sagTill) {
+  if (!navigator.geolocation) { if (sagTill) brod('Webbläsaren kan inte ge din plats. Välj en stad i stället.', 5000); return; }
+  navigator.geolocation.getCurrentPosition(async p => {
+    await stadLadd; if (lage === 'spel') return;
+    const lat = Math.round(p.coords.latitude * 100) / 100, lon = Math.round(p.coords.longitude * 100) / 100;
+    let b = null, bd = 60; for (const x of stader || []) { if (Math.abs(x.lat - lat) > 1) continue; const d = ytavst(x, { lat, lon }); if (d < bd) { bd = d; b = x; } }
+    const nytt = !hem.gps || ytavst(hem, { lat, lon }) > 2; hem = { namn: b ? b.namn : 'Din plats', cc: b ? b.cc : '', lat, lon, gps: true }; plats.vald = false; spara('hem', hem); platsText(false);
+    if (!nytt) return;
+    const f = fokus && fokus.namn, l = letar && letar.namn; raknaPlatser();
+    const hitta = n => n && [...platser, ...fler, ...stadP].find(x => x.namn === n);
+    letar = hitta(l) || null; if (!letar) $('leta').hidden = true;
+    if (fokus) { const n = hitta(f) || null; visaKort(n); if (n) flygTill(n.dir, 700); } else if (letar) flygTill(letar.dir, 700); else if (fly && !sensor.pa && lage === 'ut') flygTill(platser[0].dir, 1500);
+    if (lage === 'ut') brod(b ? `Du är vid ${b.namn}` : 'Din plats är hämtad');
+  }, () => { platsText(false); if (sagTill || !hem.gps) brod(`Kom inte åt din plats, utgår från ${hem.namn}. Tryck på namnet för att byta.`, 6000); }, { maximumAge: 6e5, timeout: 12000 });
+}
+const platsVidStart = () => { if (!plats.vald && !plats.fragad) { plats.fragad = true; hamtaPlats(); } };
 
 // ---------- Kamera ----------
 const K = { yaw: 200, pitch: -48, fov: 84, fovMal: 84, basFov: 78, R: [1, 0, 0], U: [0, 0, 1], F: [0, 1, 0] };
@@ -161,6 +187,7 @@ async function startaSensorer() {
   }
   const be = D.requestPermission ? D : M && M.requestPermission ? M : null;
   if (be) { let s; try { s = await be.requestPermission(); } catch { s = 'denied'; } if (s !== 'granted') return sensorSaknas(); }
+  platsVidStart();
   addEventListener('deviceorientationabsolute', paOrient); addEventListener('deviceorientation', paOrient);
   $('bSensor').textContent = 'Letar efter sensorerna …';
   const t0 = performance.now();
@@ -191,6 +218,10 @@ uniform sampler2D tJ,tL,tK,tG;uniform vec2 uC;uniform float uF,uIn,uSlor,uT,uRad
 out vec4 ut;
 const float PI=3.14159265;
 float h3(vec3 p){p=fract(p*.3183099+.1);p*=17.;return fract(p.x*p.y*p.z*(p.x+p.y+p.z));}
+// B-spline med fyra uppslag: stadsljusen blir runda i stället för rutiga när man zoomar
+float mjuk(sampler2D t,vec2 u){vec2 S=vec2(4096.,2048.),x=u*S-.5,f=fract(x);x-=f;vec2 f2=f*f,f3=f2*f;
+ vec2 a=(1.-f)*(1.-f)*(1.-f)/6.,b=(4.-6.*f2+3.*f3)/6.,c=(1.+3.*f+3.*f2-3.*f3)/6.,d=f3/6.,p=a+b,q=c+d,m=(x-.5+b/p)/S,n=(x+1.5+d/q)/S;
+ return p.y*(p.x*textureLod(t,m,0.).r+q.x*textureLod(t,vec2(n.x,m.y),0.).r)+q.y*(p.x*textureLod(t,vec2(m.x,n.y),0.).r+q.x*textureLod(t,n,0.).r);}
 float lin(float v,float w){return clamp(1.-abs(v)/max(w,1e-6),0.,1.);}
 void main(){
  vec2 p=(gl_FragCoord.xy-uC)/uF;
@@ -215,7 +246,7 @@ void main(){
  vec2 dx1=dFdx(u1),dy1=dFdy(u1),dx2=dFdx(u2),dy2=dFdy(u2);
  bool b1=abs(dx1.x)+abs(dy1.x)<=abs(dx2.x)+abs(dy2.x);vec2 gx=b1?dx1:dx2,gy=b1?dy1:dy2;
  vec3 al=textureGrad(tJ,u1,gx,gy).rgb;
- float lj=textureGrad(tL,u1,gx,gy).r;
+ float lj=textureGrad(tL,u1,gx,gy).r;float txl=length(vec2(gx.x,gy.x))*4096.;if(txl<1.)lj=mix(mjuk(tL,u1),lj,smoothstep(.6,1.,txl));
  float ku=textureGrad(tK,u1,gx,gy).r-.5019;
  float gr=textureGrad(tG,u1,gx,gy).r;
  float land=smoothstep(-.02,.02,ku);
@@ -234,7 +265,7 @@ void main(){
  fk=min(fk,.25);float kl=smoothstep(1.5,.3,abs(ku)/fk)*smoothstep(.24,.05,fk);
  col+=kl*mix(vec3(.24,.42,.46),vec3(.30,.36,.34),dg)*.75;
  float fg=min(length(vec2(dFdx(gr),dFdy(gr)))+1e-5,.4);
- col+=smoothstep(1.3,.2,gr/fg)*smoothstep(.3,.06,fg)*land*.13*smoothstep(.10,.2,s);
+ col+=smoothstep(1.3,.2,max(gr-.05,0.)/fg)*smoothstep(.3,.06,fg)*land*.13*smoothstep(.10,.2,s);
  // gradnät
  vec2 gn=vec2(lo,la)*12./PI;vec2 gf=abs(fract(gn-.5)-.5);vec2 gw=vec2(12./PI)*vec2(length(vec2(gx.x,gy.x))*2.*PI,length(vec2(gx.y,gy.y))*PI);
  float gl=max(lin(gf.x,gw.x*1.2)*step(gw.x,.12),lin(gf.y,gw.y*1.2)*step(gw.y,.12));
@@ -321,6 +352,7 @@ function markor(p, x, y, r, a) {
   if (p.sort === 'b') { g2.moveTo(x, y - r * 1.25); g2.lineTo(x + r * 1.25, y + r * .9); g2.lineTo(x - r * 1.25, y + r * .9); g2.closePath(); }
   else if (p.sort === 'h') { g2.rect(x - r * .9, y - r * .9, r * 1.8, r * 1.8); }
   else if (p.sort === 'n') { g2.moveTo(x, y - r * 1.3); g2.lineTo(x + r * 1.3, y); g2.lineTo(x, y + r * 1.3); g2.lineTo(x - r * 1.3, y); g2.closePath(); }
+  else if (p.sort === 'v') { g2.fillStyle = '#8ed6f2'; g2.moveTo(x, y - r * 1.7); g2.bezierCurveTo(x + r * .5, y - r * .7, x + r * 1.15, y - r * .2, x + r * 1.15, y + r * .35); g2.arc(x, y + r * .35, r * 1.15, 0, Math.PI); g2.bezierCurveTo(x - r * 1.15, y - r * .2, x - r * .5, y - r * .7, x, y - r * 1.7); g2.closePath(); }
   else g2.arc(x, y, r, 0, 7);
   g2.stroke(); g2.fill(); g2.globalAlpha = 1;
 }
@@ -375,7 +407,7 @@ function ritaOver(nu) {
       o.syns = !sma || p.syn > .5;
       if (plats >= 0) boxar.push(box(plats)); if (!sma || plats >= 0) boxar.push(punkt);
       const k = plats >= 0 ? plats : p.sida; if (k == null || p.syn < .03 || f && spel) return;
-      const [dx, dy, j] = lagen[k] || lagen[0]; text(p.namn, f ? clamp(o.x + dx, w / 2 + 10, W - w / 2 - 10) : o.x + dx, o.y + dy, st, a * p.syn, j, fet, sma && p.niva === 3 ? '#dcebea' : '#fff');
+      const [dx, dy, j] = lagen[k] || lagen[0]; text(p.namn, f ? clamp(o.x + dx, w / 2 + 10, W - w / 2 - 10) : o.x + dx, o.y + dy, st, a * p.syn, j, fet, p.sort === 'v' ? '#bfe8f8' : sma && p.niva === 3 ? '#dcebea' : '#fff');
     });
     synliga = l.filter(o => o.syns);
   }
@@ -434,11 +466,11 @@ function ritaTid() {
   $('kDygn').textContent = nl > -.0145 ? 'dagsljus' : nl > -.105 ? 'skymningsljus' : 'natt';
 }
 function visaKort(p, fasten = false) {
-  fokus = p; fast = !!p && fasten; $('kort').hidden = true; K.fovMal = p ? Math.min(K.basFov, 36, p.max ? p.max * .85 : 36) : K.basFov;
+  fokus = p; fast = !!p && fasten; $('kort').hidden = true; K.fovMal = p ? Math.min(K.basFov, 36, Math.max(14, (p.max || 99) * .85)) : K.basFov;
   if (!p) return;
   $('kNamn').textContent = p.namn; const l = landnamn(p.cc);
   $('kLand').textContent = `${l ? l + ', ' : ''}${p.dip > 86 ? 'nästan rakt ner' : `${Math.round(p.dip)}° ner åt ${vader(p.az)}`}`;
-  $('kFakta').textContent = p.fakta; $('kRakt').textContent = km(p.rakt); $('kYta').textContent = km(p.yta);
+  $('kFakta').textContent = p.fakta.replace(/(\d) (?=\d{3})/g, '$1\u00a0'); $('kRakt').textContent = km(p.rakt); $('kYta').textContent = km(p.yta);
   $('kVia').textContent = p.dip > 79 ? 'rakt igenom, via innersta kärnan' : p.dip > 56.9 ? 'rakt igenom, via kärnan' : 'rakt igenom'; ritaTid();
   const a = p.dip * RAD, L = 92 * Math.sin(a), v = p.az > 180 ? -1 : 1, x = v * L * Math.cos(a), y = -46 + L * Math.sin(a);
   for (const [n, k] of [['x2', x], ['y2', y]]) $('korda').setAttribute(n, k); $('kmal').setAttribute('cx', x); $('kmal').setAttribute('cy', y);
@@ -482,7 +514,7 @@ function steg(dt, nu) {
 }
 
 // ---------- Fingrar, mus och tangenter ----------
-const MINFOV = 9; let drar = false; const pek = new Map(); let ner = null, knip = 0;
+const MINFOV = 5; let drar = false; const pek = new Map(); let ner = null, knip = 0;
 cO.addEventListener('pointerdown', e => {
   if (lage === 'start') return; cO.setPointerCapture(e.pointerId); pek.set(e.pointerId, [e.clientX, e.clientY]);
   if (pek.size === 1) { ner = { x: e.clientX, y: e.clientY, l: 0, t: performance.now() }; if (!sensor.pa) { drar = true; fly = null; vy = [0, 0]; } }
@@ -524,11 +556,11 @@ document.querySelectorAll('.ark:not(.klar)').forEach(a => a.addEventListener('cl
 addEventListener('keydown', e => { if (e.key === 'Escape' && oppnad !== 'aByt') { if (oppnad) stang(); else if (fokus) $('bStang').click(); } });
 let brodT; function brod(s, ms = 3600) { const b = $('brod'); b.textContent = s; b.hidden = false; clearTimeout(brodT); brodT = setTimeout(() => b.hidden = true, ms); }
 
-const IKON = { s: '<circle cx="9" cy="9" r="5"/>', b: '<path d="M9 2.5 16 15H2z"/>', h: '<rect x="3.6" y="3.6" width="10.8" height="10.8"/>', n: '<path d="M9 2l7 7-7 7-7-7z"/>', hem: '<circle cx="9" cy="9" r="5" fill="none" stroke="currentColor" stroke-width="2"/>' };
+const IKON = { s: '<circle cx="9" cy="9" r="5"/>', b: '<path d="M9 2.5 16 15H2z"/>', h: '<rect x="3.6" y="3.6" width="10.8" height="10.8"/>', n: '<path d="M9 2l7 7-7 7-7-7z"/>', v: '<path d="M9 1.500C10.500 4.500 14.500 7.500 14.500 11.200a5.500 5.500 0 0 1-11 0C3.500 7.500 7.500 4.500 9 1.500z" fill="#8ed6f2"/>', hem: '<circle cx="9" cy="9" r="5" fill="none" stroke="currentColor" stroke-width="2"/>' };
 const platt = s => s.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
 let stader = null, sokHem = false;
 const stadLadd = fetch('stader.json').then(r => r.json()).then(l => { stader = l.map(([namn, cc, lat, lon, tz, folk]) => ({ namn, cc, lat, lon, tz, folk, nyckel: platt(namn), sort: 'hem' })); raknaStader(); }).catch(() => stader = []);
-function sokOppna(h) { sokHem = h; $('sokh').textContent = h ? 'Var står du?' : 'Hitta en plats'; $('sokf').value = ''; $('sokf').placeholder = h ? 'Sök stad' : 'Sök bland platserna eller en stad'; oppna('aSok'); sokRita(); }
+function sokOppna(h) { sokHem = h; $('sokh').textContent = h ? 'Var står du?' : 'Hitta en plats'; $('sokf').value = ''; $('bGps').hidden = !h || !navigator.geolocation; $('sokf').placeholder = h ? 'Sök stad' : 'Sök bland platserna eller en stad'; oppna('aSok'); sokRita(); }
 let rader = [];
 function sokRita() {
   const s = platt($('sokf').value.trim()), l = stader || [];
@@ -541,15 +573,15 @@ function sokRita() {
   const ul = $('lista'); ul.textContent = '';
   rader.forEach((r, i) => {
     const li = document.createElement('li'), b = document.createElement('button'), sv = document.createElement('span'), t = document.createElement('span'), n = document.createElement('b'), u = document.createElement('small'), a = document.createElement('small');
-    sv.innerHTML = `<svg viewBox="0 0 18 18" fill="currentColor" aria-hidden="true">${IKON[r.niva === 3 ? 'hem' : r.sort]}</svg>`; n.textContent = r.namn; u.textContent = landnamn(r.cc) || (r.sort === 'n' ? 'Natur' : ''); a.textContent = sokHem ? '' : km(r.yta); a.className = 'num';
+    sv.innerHTML = `<svg viewBox="0 0 18 18" fill="currentColor" aria-hidden="true">${IKON[r.niva === 3 ? 'hem' : r.sort]}</svg>`; n.textContent = r.namn; u.textContent = landnamn(r.cc) || ({ n: 'Natur', v: 'Sjö' }[r.sort] || ''); a.textContent = sokHem ? '' : km(r.yta); a.className = 'num';
     t.append(n, u); b.append(sv, t, a); b.onclick = () => valj(rader[i]); li.append(b); ul.append(li);
   });
   if (!rader.length) { const li = document.createElement('li'); li.style.cssText = 'padding:18px 0;color:var(--mute)'; li.textContent = 'Ingen träff. Prova en större stad i närheten.'; ul.append(li); }
 }
-$('sokf').oninput = sokRita;
+$('sokf').oninput = sokRita; $('bGps').onclick = () => { stang(); plats.fragad = true; hamtaPlats(true); };
 function valj(r) {
   stang();
-  if (sokHem) { hem = { namn: r.namn, cc: r.cc, lat: r.lat, lon: r.lon }; spara('hem', hem); visaKort(null); slutaLeta(); raknaPlatser(); brod(`Nu står du i ${r.namn}`); return; }
+  if (sokHem) { hem = { namn: r.namn, cc: r.cc, lat: r.lat, lon: r.lon }; plats.vald = true; platsText(false); spara('hem', hem); visaKort(null); slutaLeta(); raknaPlatser(); brod(`Nu står du i ${r.namn}`); return; }
   leta(r);
 }
 
@@ -560,7 +592,7 @@ function borja() {
   try { navigator.wakeLock && navigator.wakeLock.request('screen').catch(() => {}); } catch {}
 }
 $('bSensor').onclick = startaSensorer;
-$('bDra').onclick = () => { borja(); const p = platser.find(p => p.namn === 'Mount Everest') || platser[0]; K.yaw = mod(K.yaw, 360); flygTill(p.dir, 1900); brod('Dra för att titta runt. Zooma in för fler platser.', 4600); };
+$('bDra').onclick = () => { platsVidStart(); borja(); const p = platser.find(p => p.namn === 'Mount Everest') || platser[0]; K.yaw = mod(K.yaw, 360); flygTill(p.dir, 1900); brod('Dra för att titta runt. Zooma in för fler platser.', 4600); };
 $('hem0').onclick = $('bHem').onclick = () => sokOppna(true); $('bSok').onclick = () => sokOppna(false); $('bInfo').onclick = () => oppna('aInfo');
 $('bStang').onclick = () => { avvisad = fokus; visaKort(null); }; $('bLetaSlut').onclick = slutaLeta;
 $('mUt').onclick = () => {}; $('mSp').onclick = () => { $('mSp').setAttribute('aria-pressed', 'true'); $('mUt').setAttribute('aria-pressed', 'false'); visaBast(); oppna('aSpel'); };
@@ -667,9 +699,9 @@ $('bKop').onclick = async () => { try { await navigator.clipboard.writeText(delT
 // ---------- Start ----------
 if (!hem || !isFinite(hem.lat)) {
   hem = { namn: 'Stockholm', cc: 'SE', lat: 59.33, lon: 18.07 }; let z = ''; try { z = Intl.DateTimeFormat().resolvedOptions().timeZone; } catch {}
-  if (z && z !== 'Europe/Stockholm') stadLadd.then(() => { const n = platt(z.split('/').pop().replace(/_/g, ' ')), h = (stader || []).find(x => x.nyckel === n || platt(x.namn) === n); if (h && !las('hem', null)) { hem = { namn: h.namn, cc: h.cc, lat: h.lat, lon: h.lon }; raknaPlatser(); } });
+  if (z && z !== 'Europe/Stockholm') stadLadd.then(() => { const n = platt(z.split('/').pop().replace(/_/g, ' ')), h = (stader || []).find(x => x.nyckel === n || platt(x.namn) === n); if (h && !las('hem', null) && !hem.gps) { hem = { namn: h.namn, cc: h.cc, lat: h.lat, lon: h.lon }; raknaPlatser(); } });
 }
-raknaPlatser(); storlek(); visaBast();
+raknaPlatser(); storlek(); visaBast(); platsStart();
 if (!matchMedia('(pointer:coarse)').matches) { $('bSensor').hidden = true; $('bDra').classList.remove('alt'); $('bDra').textContent = 'Titta runt'; const n = $('startnot'); n.textContent = 'Öppna sidan i mobilens webbläsare för att styra med kompass och gyro.'; n.hidden = false; }
 try { if (sessionStorage.getItem('ri.igen')) { sessionStorage.removeItem('ri.igen'); $('bSensor').textContent = 'Klart, tryck för att starta'; } } catch {}
 const felmed = s => { $('ladd').hidden = true; const n = $('startnot'); n.textContent = s; n.hidden = false; };
