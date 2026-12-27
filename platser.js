@@ -75,7 +75,7 @@ const PLATSER = [
 
 // Visas när man zoomar in. Samma ordning på fälten.
 const FLER = [
-["K2","PK",35.881,76.514,"Asia/Urumqi","b","Världens näst högsta berg, 8 611 meter."],
+["K2","PK",35.881,76.514,"Asia/Karachi","b","Världens näst högsta berg, 8 611 meter."],
 ["Varanasi","IN",25.307,83.01,"Asia/Kolkata","s","Helig stad vid Ganges, en av världens äldsta bebodda städer."],
 ["Gyllene templet","IN",31.62,74.877,"Asia/Kolkata","h","Sikhernas heligaste helgedom, i Amritsar."],
 ["Förbjudna staden","CN",39.916,116.397,"Asia/Shanghai","h","Kejsarpalatset i Peking, färdigt 1420."],

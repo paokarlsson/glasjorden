@@ -177,6 +177,7 @@ function planLage() { // håll plant tills kompassen svarat stadigt
   const i = setInterval(() => {
     if (Math.abs(sensor.beta) < 38 && Math.abs(sensor.gamma) < 38) ok += .1;
     if (ok > 1.4 && sensor.abs) { $('plantt').textContent = 'Bra. Res den sakta.'; if (ok > 2.2) klar(false); }
+    else if (sensor.abs && sensor.offVikt > 30 && performance.now() - t0 > 2600) klar(false); // rest i förtid, men kompassen är redan stabil
     else if (ok > 3 || performance.now() - t0 > 12000) klar(!sensor.abs);
   }, 100);
 }
