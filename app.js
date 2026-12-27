@@ -58,10 +58,21 @@ function solRiktning(ms) {
 sol = solRiktning(Date.now());
 setInterval(() => { sol = solRiktning(Date.now()); if (fokus) ritaTid(); }, 20000);
 
-let platser = [];
+// Nivå 1 syns alltid. Nivå 2 (FLER) och 3 (städer) tonar in när synfältet blir smalare än p.max grader.
+let platser = [], fler = [], stadP = [];
+const invanare = n => n >= 995000 ? (n / 1e6).toLocaleString('sv-SE', { maximumFractionDigits: n < 1e7 ? 1 : 0 }) + ' miljoner' : tal(+n.toPrecision(2));
+function raknaStader() {
+  const kanda = new Map([...PLATSER, ...FLER].map(p => [p.namn, p]));
+  stadP = (stader || []).filter(x => { const k = kanda.get(x.namn); return !k || k.cc !== x.cc; }).map((x, i) => ({
+    ...x, ...mot(x.lat, x.lon), sort: 's', niva: 3, ordn: i, max: i < 50 ? 50 : i < 200 ? 40 : i < 600 ? 31 : i < 1500 ? 23 : 16,
+    get fakta() { return x.folk ? `Omkring ${invanare(x.folk)} invånare.` : ''; }
+  })).filter(p => p.yta > 15);
+}
 function raknaPlatser() {
   byggHem();
-  platser = PLATSER.map(p => ({ ...p, ...mot(p.lat, p.lon) })).filter(p => p.yta > 120);
+  platser = PLATSER.map(p => ({ ...p, ...mot(p.lat, p.lon), niva: 1 })).filter(p => p.yta > 120);
+  fler = FLER.map((p, i) => ({ ...p, ...mot(p.lat, p.lon), niva: 2, ordn: i, max: 62 })).filter(p => p.yta > 60);
+  raknaStader();
   document.querySelectorAll('.hemnamn').forEach(e => e.textContent = hem.namn);
 }
 
@@ -161,7 +172,7 @@ async function startaSensorer() {
 function planLage() { // håll plant tills kompassen svarat stadigt
   $('plant').hidden = false; $('plantt').textContent = 'Håll mobilen plant framför dig';
   const t0 = performance.now(); let ok = 0;
-  const klar = saknas => { clearInterval(i); $('plant').hidden = true; if (saknas) { oppna('aKal'); $('kalp').textContent = 'Kompassen svarar inte, men gyrot fungerar. Rikta mobilens baksida mot norr, mot solen, eller dra bilden i sidled tills den stämmer.'; } else brod('Rikta mot golvet och titta runt'); };
+  const klar = saknas => { clearInterval(i); $('plant').hidden = true; if (saknas) { oppna('aKal'); $('kalp').textContent = 'Kompassen svarar inte, men gyrot fungerar. Rikta mobilens baksida mot norr, mot solen, eller dra bilden i sidled tills den stämmer.'; } else brod('Rikta mot golvet. Zooma in för fler platser.', 4600); };
   $('bHoppa').onclick = () => klar(!sensor.abs);
   const i = setInterval(() => {
     if (Math.abs(sensor.beta) < 38 && Math.abs(sensor.gamma) < 38) ok += .1;
@@ -303,7 +314,7 @@ addEventListener('resize', storlek);
 
 // ---------- Rita ----------
 const FONT = '"Familjen Grotesk",system-ui,sans-serif';
-let lage = 'start', fokus = null, kandidat = null, hall = 0, avvisad = null, letar = null, fast = false, visaStreck = true, bage = null, synliga = [];
+let lage = 'start', fokus = null, kandidat = null, hall = 0, avvisad = null, letar = null, fast = false, visaStreck = true, bage = null, synliga = [], bildnr = 0, forraRit = 0;
 function markor(p, x, y, r, a) {
   g2.globalAlpha = a; g2.fillStyle = '#fff'; g2.strokeStyle = '#04151bcc'; g2.lineWidth = 2.5; g2.beginPath();
   if (p.sort === 'b') { g2.moveTo(x, y - r * 1.25); g2.lineTo(x + r * 1.25, y + r * .9); g2.lineTo(x - r * 1.25, y + r * .9); g2.closePath(); }
@@ -325,27 +336,47 @@ function ritaOver(nu) {
     const b = proj([Math.sin(a * RAD), Math.cos(a * RAD), a % 45 ? .012 : .022]); if (!b) continue;
     g2.strokeStyle = '#ffffffb0'; g2.lineWidth = a % 45 ? 1 : 2; g2.beginPath(); g2.moveTo(q[0], q[1]); g2.lineTo(b[0], b[1]); g2.stroke();
     if (a % 45 === 0) { const c = proj([Math.sin(a * RAD), Math.cos(a * RAD), 0.055]); if (c) text(['N', 'NO', 'Ö', 'SO', 'S', 'SV', 'V', 'NV'][a / 45], c[0], c[1], a % 90 ? 15 : 21, 1, 'center', 700, a ? '#fff' : '#ff8a70'); }
+    else { const c = proj([Math.sin(a * RAD), Math.cos(a * RAD), .012]); if (c) text(a + '°', c[0], c[1] - 13, 13, .85, 'center', 500, '#d5eceb'); }
   }
   // platser
   const boxar = [];
   if (!dolt) {
-    const l = [];
-    for (const p of platser) { const q = proj(p.dir); if (!q || q[0] < -30 || q[0] > W + 30 || q[1] < -30 || q[1] > Hh + 30) continue; l.push({ p, x: q[0], y: q[1], d: Math.hypot(q[0] - cx, q[1] - cy) }); }
-    l.sort((a, b) => (b.p === fokus) - (a.p === fokus) || (b.p === letar) - (a.p === letar) || a.d - b.d);
-    synliga = l; if (lage === 'ut') boxar.push([cx - 34, cy - 34, cx + 34, cy + 34]);
-    const start = lage === 'start'; if (start) l.splice(0, l.length, ...l.filter(o => o.y < titelY - 18)); const dampa = spel ? .4 : 1;
+    const l = [], start = lage === 'start', dampa = spel ? .4 : 1, kant = Math.cos(Math.min(1.5, Math.atan(Math.hypot(W, Hh * 1.2) / 2 / fok) + .05));
+    const prova = p => {
+      if (dot(p.dir, K.F) < kant) return; const q = proj(p.dir); if (!q || q[0] < -30 || q[0] > W + 30 || q[1] < -30 || q[1] > Hh + 30) return;
+      if (start && q[1] > titelY - 18) return; l.push({ p, x: q[0], y: q[1], d: Math.hypot(q[0] - cx, q[1] - cy) });
+    };
+    platser.forEach(prova);
+    if (!start && !spel) for (const lista of [fler, stadP]) for (const p of lista) if (K.fov < p.max * 1.12 || p === fokus || p === letar) prova(p);
+    const rang = o => o.p === fokus ? -2 : o.p === letar ? -1 : o.p.niva;
+    l.sort((a, b) => rang(a) - rang(b) || (a.p.niva === 1 ? a.d - b.d : a.p.ordn - b.p.ordn));
+    const sikt = lage === 'ut' ? [cx - 34, cy - 34, cx + 34, cy + 34] : [0, 0, 0, 0];
+    if (lage === 'ut') boxar.push([W - 64, 62, W, 170], [0, 0, W, 58]);
+    const ton = lugn ? 1 : 1 - Math.exp(-Math.min(.1, (nu - forraRit) / 1000) * 9); forraRit = nu; bildnr++;
     l.forEach((o, i) => {
-      const f = o.p === fokus || o.p === letar || (bage && bage.p === o.p), r = f ? 6.5 : 4.5, a = (f ? 1 : clamp(1.25 - o.d / (Math.max(W, Hh) * .75), .45, 1)) * (f ? 1 : dampa) * inTona * (slor.rad >= 0 ? clamp(slor.rad - .6, 0, 1) : 1);
-      markor(o.p, o.x, o.y, r, a);
-      if (start && i > 9 || spel && !f) return;
-      const st = f ? 19 : clamp(16.5 - o.d / 160, 13.5, 16), w = (g2.font = `600 ${st}px ${FONT}`, g2.measureText(o.p.namn).width), h = st * .75;
-      for (const [tx, ty, j] of f ? [[o.x, o.y - 46, 'center'], [o.x, o.y + 46, 'center']] : [[o.x + 11, o.y, 'left'], [o.x - 11, o.y, 'right'], [o.x, o.y - 17, 'center'], [o.x, o.y + 17, 'center']]) {
-        const x0 = j === 'left' ? tx : j === 'right' ? tx - w : tx - w / 2, bx = [x0 - 3, ty - h, x0 + w + 3, ty + h];
-        if (!f && (bx[0] < 4 || bx[2] > W - 4 || boxar.some(b => b[0] < bx[2] && b[2] > bx[0] && b[1] < bx[3] && b[3] > bx[1]))) continue;
-        boxar.push(bx); if (f && spel) return; text(o.p.namn, f ? clamp(tx, w / 2 + 10, W - w / 2 - 10) : tx, ty, st, a, j); break;
+      const p = o.p, f = p === fokus || p === letar || (bage && bage.p === p), sma = p.niva > 1 && !f;
+      const r = f ? 6.5 : p.niva === 1 ? 4.5 : p.niva === 2 ? 4 : 2.8, st = f ? 19 : p.niva === 1 ? clamp(16.5 - o.d / 160, 13.5, 16) : p.niva === 2 ? 14.5 : 13.5, fet = p.niva === 3 && !f ? 500 : 600;
+      if (!p.br) { g2.font = `600 100px ${FONT}`; p.br = g2.measureText(p.namn).width / 100; }
+      const w = p.br * st, h = st * .75, namnlos = start && i > 9 || spel && !f;
+      const iSikt = !f && lage === 'ut' && o.d < 34, lagen = f ? [[0, -46, 'center'], [0, 46, 'center']] : iSikt ? [[cx - o.x, cy - 46 - o.y, 'center'], [cx - o.x, cy + 46 - o.y, 'center']] : [[11, 0, 'left'], [-11, 0, 'right'], [0, -17, 'center'], [0, 17, 'center']];
+      const box = k => { const [dx, dy, j] = lagen[k], tx = o.x + dx, ty = o.y + dy, x0 = j === 'left' ? tx : j === 'right' ? tx - w : tx - w / 2; return [x0 - 3, ty - h, x0 + w + 3, ty + h]; };
+      const ledig = b => !(b[0] < 4 || b[2] > W - 4 || sikt[0] < b[2] && sikt[2] > b[0] && sikt[1] < b[3] && sikt[3] > b[1] || boxar.some(c => c[0] < b[2] && c[2] > b[0] && c[1] < b[3] && c[3] > b[1]));
+      const punkt = [o.x - 7, o.y - 7, o.x + 7, o.y + 7];
+      let plats = -1;
+      if (f) plats = 0;
+      else if (!namnlos && (!sma || K.fov < p.max && !boxar.some(c => c[0] < punkt[2] && c[2] > punkt[0] && c[1] < punkt[3] && c[3] > punkt[1]))) {
+        if (lagen[p.sida] && ledig(box(p.sida))) plats = p.sida; else for (let k = 0; k < lagen.length && plats < 0; k++) if (ledig(box(k))) plats = k;
       }
-      boxar.push([o.x - 7, o.y - 7, o.x + 7, o.y + 7]);
+      if (p.bildnr !== bildnr - 1) p.syn = 0; p.bildnr = bildnr;
+      p.syn += ((plats >= 0 ? 1 : 0) - p.syn) * (p.niva === 1 && !p.syn ? 1 : ton); if (plats >= 0) p.sida = f ? null : plats;
+      const a = (f ? 1 : clamp(1.25 - o.d / (Math.max(W, Hh) * .75), .45, 1) * dampa) * inTona * (slor.rad >= 0 ? clamp(slor.rad - .6, 0, 1) : 1);
+      if (!sma) markor(p, o.x, o.y, r, a); else if (p.syn > .03) markor(p, o.x, o.y, r, a * p.syn);
+      o.syns = !sma || p.syn > .5;
+      if (plats >= 0) boxar.push(box(plats)); if (!sma || plats >= 0) boxar.push(punkt);
+      const k = plats >= 0 ? plats : p.sida; if (k == null || p.syn < .03 || f && spel) return;
+      const [dx, dy, j] = lagen[k] || lagen[0]; text(p.namn, f ? clamp(o.x + dx, w / 2 + 10, W - w / 2 - 10) : o.x + dx, o.y + dy, st, a * p.syn, j, fet, sma && p.niva === 3 ? '#dcebea' : '#fff');
     });
+    synliga = l.filter(o => o.syns);
   }
   const fri = (x, y, b) => !boxar.some(o => o[0] < x + b && o[2] > x - b && o[1] < y + 11 && o[3] > y - 11);
   // ringarnas avstånd, i blickens riktning
@@ -385,12 +416,13 @@ function ritaOver(nu) {
 const HALL = .85;
 function kikare(dt) {
   if (lage !== 'ut' || fast || drar || !$('aKal').hidden || !$('plant').hidden) { if (drar) hall = 0; return; }
-  let bast = null, ba = 99; for (const p of platser) { const a = mellan(p.dir, K.F); if (a < ba) { ba = a; bast = p; } }
-  if (avvisad && (mellan(avvisad.dir, K.F) > 7)) avvisad = null;
+  let bast = null, ba = 99; for (const { p } of synliga) { const a = mellan(p.dir, K.F); if (a < ba) { ba = a; bast = p; } }
+  const slapp = clamp(K.fov * .18, 1.4, 6.5);
+  if (avvisad && (mellan(avvisad.dir, K.F) > slapp + .5)) avvisad = null;
   const nu = fokus ? mellan(fokus.dir, K.F) : 99;
-  if (fokus && nu > 6.5 && !fly) { visaKort(null); }
-  const granns = fokus ? 1.6 : 0, nara = letar ? (mellan(letar.dir, K.F) < 5 ? letar : null) : bast;
-  let k = nara && nara !== fokus && nara !== avvisad && (letar || ba < clamp(K.fov * .075, 2.6, 5.5)) && (!fokus || ba < nu - granns) ? nara : null;
+  if (fokus && nu > slapp && !fly) { visaKort(null); }
+  const granns = fokus ? K.fov * .045 : 0, nara = letar ? (mellan(letar.dir, K.F) < Math.min(5, K.fov * .12) ? letar : null) : bast;
+  let k = nara && nara !== fokus && nara !== avvisad && (letar || ba < clamp(K.fov * (nara.niva === 3 ? .05 : .075), .4, 5.5)) && (!fokus || ba < nu - granns) ? nara : null;
   if (k !== kandidat) { kandidat = k; hall = 0; }
   if (k && !fly) { hall += dt; if (hall > HALL) { if (letar) slutaLeta(); visaKort(k); flygTill(k.dir, 500); hall = 0; kandidat = null; try { navigator.vibrate && navigator.vibrate(18); } catch {} } }
 }
@@ -401,7 +433,7 @@ function ritaTid() {
   $('kDygn').textContent = nl > -.0145 ? 'dagsljus' : nl > -.105 ? 'skymningsljus' : 'natt';
 }
 function visaKort(p, fasten = false) {
-  fokus = p; fast = !!p && fasten; $('kort').hidden = true; K.fovMal = p ? Math.min(K.basFov, 36) : K.basFov;
+  fokus = p; fast = !!p && fasten; $('kort').hidden = true; K.fovMal = p ? Math.min(K.basFov, 36, p.max ? p.max * .85 : 36) : K.basFov;
   if (!p) return;
   $('kNamn').textContent = p.namn; const l = landnamn(p.cc);
   $('kLand').textContent = `${l ? l + ', ' : ''}${p.dip > 86 ? 'nästan rakt ner' : `${Math.round(p.dip)}° ner åt ${vader(p.az)}`}`;
@@ -411,6 +443,7 @@ function visaKort(p, fasten = false) {
   for (const [n, k] of [['x2', x], ['y2', y]]) $('korda').setAttribute(n, k); $('kmal').setAttribute('cx', x); $('kmal').setAttribute('cy', y);
   $('kort').hidden = false;
 }
+$('zIn').onclick = () => zooma(.62); $('zUt').onclick = () => zooma(1.6);
 function leta(p) { visaKort(null); avvisad = null; letar = p; $('leta').hidden = false; if (!sensor.pa) { flygTill(p.dir, 1500); } }
 function slutaLeta() { letar = null; $('leta').hidden = true; }
 
@@ -448,7 +481,7 @@ function steg(dt, nu) {
 }
 
 // ---------- Fingrar, mus och tangenter ----------
-let drar = false; const pek = new Map(); let ner = null, knip = 0;
+const MINFOV = 9; let drar = false; const pek = new Map(); let ner = null, knip = 0;
 cO.addEventListener('pointerdown', e => {
   if (lage === 'start') return; cO.setPointerCapture(e.pointerId); pek.set(e.pointerId, [e.clientX, e.clientY]);
   if (pek.size === 1) { ner = { x: e.clientX, y: e.clientY, l: 0, t: performance.now() }; if (!sensor.pa) { drar = true; fly = null; vy = [0, 0]; } }
@@ -473,7 +506,7 @@ const upp = e => {
   ner = null;
 };
 cO.addEventListener('pointerup', upp); cO.addEventListener('pointercancel', upp);
-function zooma(f) { K.fovMal = clamp(K.fovMal * f, 22, 105); if (!fokus) K.basFov = clamp(K.fovMal, 40, 105); }
+function zooma(f) { K.basFov = K.fovMal = clamp(K.fovMal * f, MINFOV, 105); }
 cO.addEventListener('wheel', e => { e.preventDefault(); if (lage !== 'start') zooma(Math.exp(clamp(e.deltaY, -80, 80) * .0022)); }, { passive: false });
 cO.addEventListener('keydown', e => {
   const s = K.fov * .7, k = { ArrowLeft: [-s, 0], ArrowRight: [s, 0], ArrowUp: [0, s], ArrowDown: [0, -s] }[e.key];
@@ -493,7 +526,7 @@ let brodT; function brod(s, ms = 3600) { const b = $('brod'); b.textContent = s;
 const IKON = { s: '<circle cx="9" cy="9" r="5"/>', b: '<path d="M9 2.5 16 15H2z"/>', h: '<rect x="3.6" y="3.6" width="10.8" height="10.8"/>', n: '<path d="M9 2l7 7-7 7-7-7z"/>', hem: '<circle cx="9" cy="9" r="5" fill="none" stroke="currentColor" stroke-width="2"/>' };
 const platt = s => s.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
 let stader = null, sokHem = false;
-const stadLadd = fetch('stader.json').then(r => r.json()).then(l => stader = l.map(([namn, cc, lat, lon]) => ({ namn, cc, lat, lon, nyckel: platt(namn), sort: 'hem' }))).catch(() => stader = []);
+const stadLadd = fetch('stader.json').then(r => r.json()).then(l => { stader = l.map(([namn, cc, lat, lon, tz, folk]) => ({ namn, cc, lat, lon, tz, folk, nyckel: platt(namn), sort: 'hem' })); raknaStader(); }).catch(() => stader = []);
 function sokOppna(h) { sokHem = h; $('sokh').textContent = h ? 'Var står du?' : 'Hitta en plats'; $('sokf').value = ''; $('sokf').placeholder = h ? 'Sök stad' : 'Sök bland platserna eller en stad'; oppna('aSok'); sokRita(); }
 let rader = [];
 function sokRita() {
@@ -501,13 +534,13 @@ function sokRita() {
   const traff = (n, land) => !s || n.startsWith(s) || n.includes(' ' + s) || platt(land).startsWith(s);
   if (sokHem) rader = (s ? l.filter(x => traff(x.nyckel, landnamn(x.cc))) : [...l.filter(x => x.cc === 'SE').slice(0, 12), ...l.filter(x => x.cc !== 'SE').slice(0, 40)]).slice(0, 60);
   else {
-    rader = platser.filter(p => traff(platt(p.namn), landnamn(p.cc))).sort((a, b) => a.yta - b.yta);
-    if (s.length > 1) { const finns = new Set(rader.map(r => r.namn)); rader = [...rader, ...l.filter(x => x.nyckel.startsWith(s) && !finns.has(x.namn)).slice(0, 25).map(x => ({ ...x, ...mot(x.lat, x.lon) })).filter(x => x.yta > 60)]; }
+    rader = [...platser, ...fler].filter(p => traff(platt(p.namn), landnamn(p.cc))).sort((a, b) => a.yta - b.yta);
+    if (s.length > 1) { rader = [...rader, ...stadP.filter(x => x.nyckel.startsWith(s) || x.nyckel.includes(' ' + s)).slice(0, 40)]; }
   }
   const ul = $('lista'); ul.textContent = '';
   rader.forEach((r, i) => {
     const li = document.createElement('li'), b = document.createElement('button'), sv = document.createElement('span'), t = document.createElement('span'), n = document.createElement('b'), u = document.createElement('small'), a = document.createElement('small');
-    sv.innerHTML = `<svg viewBox="0 0 18 18" fill="currentColor" aria-hidden="true">${IKON[r.sort]}</svg>`; n.textContent = r.namn; u.textContent = landnamn(r.cc) || (r.sort === 'n' ? 'Natur' : ''); a.textContent = sokHem ? '' : km(r.yta); a.className = 'num';
+    sv.innerHTML = `<svg viewBox="0 0 18 18" fill="currentColor" aria-hidden="true">${IKON[r.niva === 3 ? 'hem' : r.sort]}</svg>`; n.textContent = r.namn; u.textContent = landnamn(r.cc) || (r.sort === 'n' ? 'Natur' : ''); a.textContent = sokHem ? '' : km(r.yta); a.className = 'num';
     t.append(n, u); b.append(sv, t, a); b.onclick = () => valj(rader[i]); li.append(b); ul.append(li);
   });
   if (!rader.length) { const li = document.createElement('li'); li.style.cssText = 'padding:18px 0;color:var(--mute)'; li.textContent = 'Ingen träff. Prova en större stad i närheten.'; ul.append(li); }
@@ -516,20 +549,17 @@ $('sokf').oninput = sokRita;
 function valj(r) {
   stang();
   if (sokHem) { hem = { namn: r.namn, cc: r.cc, lat: r.lat, lon: r.lon }; spara('hem', hem); visaKort(null); slutaLeta(); raknaPlatser(); brod(`Nu står du i ${r.namn}`); return; }
-  if (r.sort === 'hem') { // vanlig stad: gör den till en egen markering
-    const h = { ...r, sort: 's', tz: '', fakta: 'Stad från din sökning.' }; platser = platser.filter(p => !p.egen); h.egen = true; platser.push(h); r = h;
-  }
   leta(r);
 }
 
 // ---------- Lägen ----------
 function borja() {
   if (lage !== 'start') return; lage = 'ut'; $('start').classList.add('ut'); setTimeout(() => $('start').hidden = true, 650);
-  $('topp').hidden = $('botten').hidden = false; K.fovMal = K.basFov; cO.focus({ preventScroll: true });
+  $('topp').hidden = $('botten').hidden = $('zoom').hidden = false; K.fovMal = K.basFov; cO.focus({ preventScroll: true });
   try { navigator.wakeLock && navigator.wakeLock.request('screen').catch(() => {}); } catch {}
 }
 $('bSensor').onclick = startaSensorer;
-$('bDra').onclick = () => { borja(); const p = platser.find(p => p.namn === 'Mount Everest') || platser[0]; K.yaw = mod(K.yaw, 360); flygTill(p.dir, 1900); brod('Dra för att titta runt. Nyp för att zooma.', 4200); };
+$('bDra').onclick = () => { borja(); const p = platser.find(p => p.namn === 'Mount Everest') || platser[0]; K.yaw = mod(K.yaw, 360); flygTill(p.dir, 1900); brod('Dra för att titta runt. Zooma in för fler platser.', 4600); };
 $('hem0').onclick = $('bHem').onclick = () => sokOppna(true); $('bSok').onclick = () => sokOppna(false); $('bInfo').onclick = () => oppna('aInfo');
 $('bStang').onclick = () => { avvisad = fokus; visaKort(null); }; $('bLetaSlut').onclick = slutaLeta;
 $('mUt').onclick = () => {}; $('mSp').onclick = () => { $('mSp').setAttribute('aria-pressed', 'true'); $('mUt').setAttribute('aria-pressed', 'false'); visaBast(); oppna('aSpel'); };
@@ -548,14 +578,14 @@ visaStreck = las('streck', true); $('vx').setAttribute('aria-checked', visaStrec
 $('vx').onclick = () => { visaStreck = !visaStreck; spara('streck', visaStreck); $('vx').setAttribute('aria-checked', visaStreck); visaBast(); };
 const poang = fel => Math.round(1000 * Math.exp(-Math.max(0, fel - 2) / 28));
 function dra(n) { // blanda, och sprid ut frågorna över klotet
-  const l = platser.filter(p => p.dip > 5 && !p.egen).sort(() => Math.random() - .5), ut = [];
+  const l = platser.filter(p => p.dip > 5).sort(() => Math.random() - .5), ut = [];
   for (const min of [30, 15, 0]) for (const p of l) if (ut.length < n && !ut.includes(p) && ut.slice(-3).every(o => mellan(o.dir, p.dir) > min)) ut.push(p);
   return ut;
 }
 function spela() {
   stang(); visaKort(null); slutaLeta(); const varv = spelare === 1 ? 5 : 3;
   sp = { varv, n: spelare, i: 0, fragor: dra(varv * spelare), svar: [] }; lage = 'spel';
-  $('topp').hidden = $('botten').hidden = true; $('fraga').hidden = $('spelb').hidden = false; fraga();
+  $('topp').hidden = $('botten').hidden = $('zoom').hidden = true; $('fraga').hidden = $('spelb').hidden = false; fraga();
 }
 function fraga() {
   const p = sp.fragor[sp.i], vem = sp.i % sp.n; bage = null; slor.rad = -1; slor.mal = 1; K.fovMal = 78; $('res').hidden = true; $('bLas').hidden = false; $('fPeka').hidden = $('fLand').hidden = false;
@@ -575,14 +605,14 @@ function lasSvar() {
   $('bLas').hidden = true; $('fPeka').hidden = $('fLand').hidden = true;
   $('rGrad').textContent = `${fel < 10 ? fel.toFixed(1).replace('.', ',') : Math.round(fel)}° fel`; $('rPo').textContent = `+${tal(po)} poäng`;
   let s; if (!ut) s = 'Du pekade över horisonten, rakt ut i rymden.';
-  else { let b = null, bd = 1e9; for (const c of [...platser, ...(stader || [])]) { const d = ytavst(c, ut); if (d < bd) { bd = d; b = c; } } const m = ytavst(ut, p); s = b.namn === p.namn ? `Så gott som mitt i prick, ${km(m)} från målet.` : bd > 1500 ? `Du kom ut långt från allt, ${km(m)} från målet.` : `Du kom ut ${bd < 80 ? 'vid' : km(bd) + ' från'} ${b.namn}, ${km(m)} från målet.`; }
+  else { let b = null, bd = 1e9; for (const c of [...platser, ...fler, ...(stader || [])]) { const d = ytavst(c, ut); if (d < bd) { bd = d; b = c; } } const m = ytavst(ut, p); s = b.namn === p.namn ? `Så gott som mitt i prick, ${km(m)} från målet.` : bd > 1500 ? `Du kom ut långt från allt, ${km(m)} från målet.` : `Du kom ut ${bd < 80 ? 'vid' : km(bd) + ' från'} ${b.namn}, ${km(m)} från målet.`; }
   $('rText').textContent = s; $('bNasta').textContent = sp.i + 1 < sp.fragor.length ? 'Nästa' : 'Se resultatet'; $('res').hidden = false; $('bNasta').focus({ preventScroll: true });
   try { navigator.vibrate && navigator.vibrate(fel < 6 ? [20, 50, 20] : 25); } catch {}
   if (!sensor.pa) { const w = fel < 24 ? .5 : 1, runda = sp.i, m = norm(giss.map((x, i) => x * (1 - w) + p.dir[i] * w)); setTimeout(() => { if (bage && sp.i === runda) flygTill(norm([m[0], m[1], m[2] - .12]), 1300); }, lugn ? 0 : 350); }
 }
 $('bLas').onclick = lasSvar;
 $('bNasta').onclick = () => { if (++sp.i < sp.fragor.length) fraga(); else slut(); };
-function tillbaka() { lage = 'ut'; slor.mal = 0; slor.rad = -1; bage = null; K.fovMal = K.basFov; $('fraga').hidden = $('spelb').hidden = true; $('topp').hidden = $('botten').hidden = false; markeraLage(); }
+function tillbaka() { lage = 'ut'; slor.mal = 0; slor.rad = -1; bage = null; K.fovMal = K.basFov; $('fraga').hidden = $('spelb').hidden = true; $('topp').hidden = $('botten').hidden = $('zoom').hidden = false; markeraLage(); }
 $('bAvsluta').onclick = tillbaka;
 let delText = '';
 function slut() {
@@ -619,5 +649,5 @@ try { glStart(); ladda().catch(() => felmed('Satellitbilderna gick inte att ladd
 if (document.fonts) document.fonts.load(`600 16px ${FONT}`).then(storlek).catch(() => {});
 requestAnimationFrame(bild);
 window.__ri = { // för felsökning och test
-  K, sensor, mot, utgang, solRiktning, steg, slor, blickAz, get platser() { return platser; }, get fokus() { return fokus; }, get sp() { return sp; }, get lage() { return lage; }, H, satt(y, p) { K.yaw = y; K.pitch = p; fly = null; vy = [0, 0]; } };
+  K, sensor, mot, utgang, solRiktning, steg, slor, blickAz, get platser() { return platser; }, get synliga() { return synliga; }, get fokus() { return fokus; }, get sp() { return sp; }, get lage() { return lage; }, H, satt(y, p) { K.yaw = y; K.pitch = p; fly = null; vy = [0, 0]; } };
 }
