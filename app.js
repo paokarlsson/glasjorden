@@ -352,7 +352,7 @@ function ritaOver(nu) {
     const rang = o => o.p === fokus ? -2 : o.p === letar ? -1 : o.p.niva;
     l.sort((a, b) => rang(a) - rang(b) || (a.p.niva === 1 ? a.d - b.d : a.p.ordn - b.p.ordn));
     const sikt = lage === 'ut' ? [cx - 34, cy - 34, cx + 34, cy + 34] : [0, 0, 0, 0];
-    if (lage === 'ut') boxar.push([W - 64, 62, W, 170], [0, 0, W, 58]);
+    if (lage === 'ut') boxar.push([W - 64, 62, W, 224], [0, 0, W, 58]);
     const ton = lugn ? 1 : 1 - Math.exp(-Math.min(.1, (nu - forraRit) / 1000) * 9); forraRit = nu; bildnr++;
     l.forEach((o, i) => {
       const p = o.p, f = p === fokus || p === letar || (bage && bage.p === p), sma = p.niva > 1 && !f;
@@ -556,7 +556,7 @@ function valj(r) {
 // ---------- Lägen ----------
 function borja() {
   if (lage !== 'start') return; lage = 'ut'; $('start').classList.add('ut'); setTimeout(() => $('start').hidden = true, 650);
-  $('topp').hidden = $('botten').hidden = $('zoom').hidden = false; K.fovMal = K.basFov; cO.focus({ preventScroll: true });
+  $('topp').hidden = $('botten').hidden = $('zoom').hidden = $('bLjud').hidden = false; K.fovMal = K.basFov; cO.focus({ preventScroll: true });
   try { navigator.wakeLock && navigator.wakeLock.request('screen').catch(() => {}); } catch {}
 }
 $('bSensor').onclick = startaSensorer;
@@ -569,6 +569,33 @@ $('bKomp').onclick = () => { visaKort(null); const u = dot(sol, H.u) > .03; $('k
 const stallIn = az => { sensor.kal -= vinkel180(az - blickAz()); sensor.last = true; brod('Kompassen är inställd'); stang(); };
 $('kNorr').onclick = () => stallIn(0); $('kSol').onclick = () => { const s = tillEnu(sol); stallIn(Math.atan2(s[0], s[1]) * DEG); };
 $('kKlar').onclick = stang; $('kAter').onclick = () => { sensor.last = false; sensor.kal = 0; sensor.offVikt = 0; $('kAter').hidden = true; brod('Mobilens kompass används igen'); };
+
+// ---------- Musik ----------
+// musik.mp3 tonar själv in och ut under 7 s. Två spelare överlappar varandra så att skarven inte hörs.
+const TONA = 7, STYRKA = .8, musik = { pa: las('ljud', true), el: null, n: 0, id: 0 };
+function musikKnapp() { $('bLjud').setAttribute('aria-pressed', musik.pa); $('bLjud').setAttribute('aria-label', musik.pa ? 'Stäng av musiken' : 'Sätt på musiken'); }
+function musikVolym(mal, efter) { // iPhone bestämmer volymen själv, där slår den bara av och på
+  clearInterval(musik.id);
+  musik.id = setInterval(() => { let klart = true; for (const e of musik.el) { const d = mal - e.volume; if (Math.abs(d) > .04) { e.volume = clamp(e.volume + Math.sign(d) * .04, 0, 1); klart = false; } else e.volume = mal; } if (klart) { clearInterval(musik.id); efter && efter(); } }, 30);
+}
+function musikSpela() { // ska anropas direkt från ett tryck första gången
+  if (!musik.pa) return;
+  if (!musik.el) {
+    musik.el = [0, 1].map(i => {
+      const e = new Audio('musik.mp3'); e.preload = 'auto'; e.volume = 0;
+      e.addEventListener('timeupdate', () => { if (musik.n === i && !e.paused && e.duration - e.currentTime < TONA) byt(); });
+      e.addEventListener('ended', () => { if (musik.n === i) byt(); });
+      return e;
+    });
+    const byt = () => { musik.n ^= 1; const e = musik.el[musik.n]; e.muted = false; e.currentTime = 0; e.play().catch(() => {}); };
+    const b = musik.el[1]; b.muted = true; b.play().then(() => { b.pause(); b.currentTime = 0; b.muted = false; }).catch(() => {}); // lås upp för senare
+  }
+  musik.el[musik.n].play().catch(() => {}); musikVolym(STYRKA);
+}
+const musikPaus = () => musik.el && musik.el.forEach(e => e.pause());
+$('bLjud').onclick = () => { musik.pa = !musik.pa; spara('ljud', musik.pa); musikKnapp(); if (musik.pa) musikSpela(); else if (musik.el) musikVolym(0, musikPaus); };
+document.addEventListener('visibilitychange', () => { if (!musik.el) return; if (document.hidden) musikPaus(); else if (musik.pa) musikSpela(); });
+$('bSensor').addEventListener('click', musikSpela, true); $('bDra').addEventListener('click', musikSpela, true); musikKnapp();
 
 // ---------- Spelet ----------
 let sp = null, spelare = las('spelare', 1);
@@ -650,5 +677,5 @@ try { glStart(); ladda().catch(() => felmed('Satellitbilderna gick inte att ladd
 if (document.fonts) document.fonts.load(`600 16px ${FONT}`).then(storlek).catch(() => {});
 requestAnimationFrame(bild);
 window.__ri = { // för felsökning och test
-  K, sensor, mot, utgang, solRiktning, steg, slor, blickAz, get platser() { return platser; }, get synliga() { return synliga; }, get fokus() { return fokus; }, get sp() { return sp; }, get lage() { return lage; }, H, satt(y, p) { K.yaw = y; K.pitch = p; fly = null; vy = [0, 0]; } };
+  K, sensor, mot, utgang, solRiktning, steg, slor, blickAz, get platser() { return platser; }, get synliga() { return synliga; }, get fokus() { return fokus; }, get sp() { return sp; }, get lage() { return lage; }, musik, H, satt(y, p) { K.yaw = y; K.pitch = p; fly = null; vy = [0, 0]; } };
 }

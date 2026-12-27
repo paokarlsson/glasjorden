@@ -105,6 +105,11 @@ h1,h2,p{margin:0}
   <button id="zIn" aria-label="Zooma in"><svg viewBox="0 0 18 18" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M9 3v12M3 9h12"/></svg></button>
   <button id="zUt" aria-label="Zooma ut"><svg viewBox="0 0 18 18" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M3 9h12"/></svg></button>
 </div>
+<style>
+#bLjud{position:fixed;right:var(--r);top:calc(174px + var(--t));width:44px;height:44px;border-radius:22px;background:#0b2831e6;display:grid;place-items:center}
+#bLjud svg{width:22px;height:22px}#bLjud .av{display:none}#bLjud[aria-pressed=false] .av{display:inline}#bLjud[aria-pressed=false] .pa{display:none}
+</style>
+<button id="bLjud" hidden aria-pressed="true"><svg viewBox="0 0 22 22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 8.5v5h3.2l4.3 3.6V4.900L6.200 8.500z" fill="currentColor"/><path class="pa" d="M14 8.200a4 4 0 0 1 0 5.600M16.700 5.600a7.600 7.600 0 0 1 0 10.800"/><path class="av" d="M14.500 8.500l5 5M19.500 8.500l-5 5"/></svg></button>
 <div id="botten" hidden>
   <div id="leta" hidden><span id="letat"></span><button id="bLetaSlut">Avbryt</button></div>
   <article id="kort" hidden aria-live="polite">
@@ -197,7 +202,7 @@ h1,h2,p{margin:0}
   <p>Nära platser ligger strax under horisonten. Var 5&nbsp;000:e kilometer längs ytan motsvarar 22,5 grader neråt, så rakt ner är 20&nbsp;000 km bort. Ringarna i golvet visar avstånden.</p>
   <p>Kontinenterna är spegelvända jämfört med en karta. Så ser jorden ut inifrån.</p>
   <p>Dag, natt och solens läge stämmer just nu. Kompassen korrigeras från magnetisk till geografisk nordriktning där du står.</p>
-  <p class="m">Satellitbilder: NASA Blue Marble och Earth at Night. Kustlinjer och gränser: Natural Earth. Städer: GeoNames. Magnetfält: World Magnetic Model 2025.</p>
+  <p class="m">Satellitbilder: NASA Blue Marble och Earth at Night. Kustlinjer och gränser: Natural Earth. Städer: GeoNames. Magnetfält: World Magnetic Model 2025. Musik: Glass Planet Wonder, gjord med Suno.</p>
   <p><claude-share></claude-share></p></div></div>
 
 <div id="plant" hidden><div class="mob"></div><p id="plantt">Håll mobilen plant framför dig</p><button class="btn alt" id="bHoppa">Hoppa över</button></div>

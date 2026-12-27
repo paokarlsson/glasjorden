@@ -34,6 +34,7 @@ python3 -m http.server 8000
 | `stader.json` | Städer för sökning och för att välja var du står |
 | `missvisning.js` | Magnetisk missvisning, för att rätta kompassen |
 | `jord.jpg`, `ljus.jpg` | Jorden på dagen och stadsljus på natten |
+| `musik.mp3` | Bakgrundsmusik, tonad i början och slutet för att loopa mjukt |
 | `kust.jpg`, `granser.jpg` | Avståndsfält för skarpa kustlinjer och gränser |
 
 Lägg till en egen plats genom att lägga en rad i `platser.js` (`PLATSER` syns alltid, `FLER` när man zoomar in): namn, landskod, latitud, longitud, tidszon, sort och fakta.
@@ -45,3 +46,4 @@ Lägg till en egen plats genom att lägga en rad i `platser.js` (`PLATSER` syns 
 - Städer: [GeoNames](https://www.geonames.org/), CC BY 4.0
 - Magnetfält: World Magnetic Model 2025, NOAA/NCEI
 - Typsnitt: Familjen Grotesk
+- Musik: Glass Planet Wonder, gjord med Suno
