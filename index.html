@@ -1,0 +1,202 @@
+<!DOCTYPE html>
+<html lang="sv">
+<head>
+<meta charset="utf-8">
+<title>Rakt igenom</title>
+<meta name="claude:search" content="Rakt igenom visar jorden som om den vore av glas. Man riktar mobilen mot golvet, med kompass och gyro eller genom att dra med fingret, och ser vilka kända platser som ligger åt det hållet, tvärs genom klotet. Håller man still på en plats zoomar vyn in och visar avstånd, lokal tid och fakta. Innehåller också spelet Gissa riktningen för en till fyra spelare. Helskärm med satellitbilder, dag och natt i realtid. En sorts AR-kompass, jordglob inifrån eller geografispel.">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#04151b">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Familjen+Grotesk:wght@400;500;600;700&display=swap">
+<style>
+:root{color-scheme:dark;--bg:#04151b;--panel:#0b2831;--panel2:#143a45;--rule:#22505c;--ink:#f3f8f6;--mute:#a5bfc3;--acc:#ff6242;--accink:#210600;
+--t:env(safe-area-inset-top,0px);--b:env(safe-area-inset-bottom,0px);--l:max(16px,env(safe-area-inset-left,0px));--r:max(16px,env(safe-area-inset-right,0px))}
+*{box-sizing:border-box;min-width:0}
+html,body{height:100%;margin:0;overflow:hidden;overscroll-behavior:none}
+body{background:var(--bg);color:var(--ink);font:16px/1.45 "Familjen Grotesk",system-ui,sans-serif;-webkit-tap-highlight-color:transparent}
+button,input{font:inherit;color:inherit}
+button{border:0;background:none;padding:0;cursor:pointer;touch-action:manipulation}
+h1,h2,p{margin:0}
+[hidden]{display:none!important}
+:focus-visible{outline:3px solid var(--ink);outline-offset:2px}
+.btn{min-height:52px;padding:0 24px;border-radius:26px;font-weight:700;font-size:17px;background:var(--acc);color:var(--accink);display:inline-flex;align-items:center;justify-content:center;gap:10px}
+.btn.alt{background:var(--panel2);color:var(--ink)}
+.btn:active{transform:scale(.98)}
+.num{font-variant-numeric:tabular-nums}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+
+<style>
+#gl,#over{position:fixed;inset:0;width:100%;height:100%;display:block}
+#over{touch-action:none;cursor:grab}#over:active{cursor:grabbing}
+</style>
+<canvas id="gl" aria-hidden="true"></canvas>
+<canvas id="over" role="img" aria-label="Jorden sedd inifrån, med kända platser utmärkta" tabindex="0"></canvas>
+
+<style>
+#start{position:fixed;inset:0;display:flex;flex-direction:column;justify-content:flex-end;padding:24px var(--r) calc(28px + var(--b)) var(--l);background:linear-gradient(to top,#04151bf2 0,#04151bd0 38%,#04151b00 72%);transition:opacity .6s}
+#start.ut{opacity:0;pointer-events:none}
+#start>div{width:100%;max-width:460px;margin-inline:auto}
+#start h1{font-size:clamp(46px,14.5vw,68px);line-height:.95;font-weight:700;letter-spacing:-.035em}
+#start p{font-size:18px;line-height:1.4;margin-top:14px;max-width:32ch}
+#hem0{margin-top:20px;min-height:48px;display:flex;align-items:center;gap:8px;font-size:17px;color:var(--mute);text-align:left}
+#hem0 b{color:var(--ink);font-weight:600;border-bottom:2px solid var(--acc);line-height:1.25}
+.val{display:grid;gap:10px;margin-top:14px}
+#start .not{font-size:15px;color:var(--mute);margin-top:14px;max-width:44ch}
+#ladd{height:3px;border-radius:2px;background:var(--panel2);margin-top:20px;overflow:hidden}#ladd i{display:block;height:100%;width:4%;background:var(--ink);transition:width .25s}
+</style>
+<section id="start">
+  <div>
+    <h1>Rakt igenom</h1>
+    <p>Tänk dig att jorden är av glas. Rikta mobilen mot golvet och se vad som finns på andra sidan.</p>
+    <button id="hem0"><span>Du står i <b class="hemnamn">Stockholm</b></span></button>
+    <div class="val">
+      <button class="btn" id="bSensor">Starta kompass och gyro</button>
+      <button class="btn alt" id="bDra">Titta runt med fingret</button>
+    </div>
+    <p class="not" id="startnot" hidden></p>
+    <div id="ladd" role="progressbar" aria-label="Laddar jorden"><i></i></div>
+  </div>
+</section>
+
+<style>
+#topp{position:fixed;top:calc(12px + var(--t));left:var(--l);right:var(--r);display:flex;gap:8px;align-items:center;pointer-events:none}
+#topp>*{pointer-events:auto}
+.chip{min-height:44px;padding:0 16px;border-radius:22px;background:#0b2831e6;display:inline-flex;align-items:center;gap:8px;font-weight:600;font-size:15px;white-space:nowrap}
+.chip svg{width:18px;height:18px;flex:none}
+#bHem{overflow:hidden}#bHem span{overflow:hidden;text-overflow:ellipsis}
+#bKomp{margin-left:auto}#bInfo{width:44px;padding:0;justify-content:center;flex:none}
+#bKomp i{width:9px;height:9px;border-radius:50%;background:#7fd1a5}#bKomp.sv i{background:var(--acc)}
+#botten{position:fixed;left:var(--l);right:var(--r);bottom:calc(14px + var(--b));display:grid;gap:10px;justify-items:center;pointer-events:none}
+#botten>*{pointer-events:auto;width:100%;max-width:440px}
+#dock{display:flex;gap:8px}
+#dock .seg{flex:1;display:flex;background:var(--panel);border-radius:28px;padding:4px}
+#dock .seg button{flex:1;min-height:48px;border-radius:24px;font-weight:600}
+#dock .seg button[aria-pressed=true]{background:var(--ink);color:var(--bg)}
+#bSok{width:56px;height:56px;border-radius:28px;background:var(--panel);display:grid;place-items:center;flex:none}#bSok svg{width:22px;height:22px}
+</style>
+<div id="topp" hidden>
+  <button class="chip" id="bHem" aria-label="Byt plats du står på"><svg viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M9 16.5S3.5 11.4 3.5 7.2a5.5 5.5 0 0 1 11 0C14.5 11.4 9 16.5 9 16.5Z"/><circle cx="9" cy="7.2" r="1.8"/></svg><span class="hemnamn">Stockholm</span></button>
+  <button class="chip num" id="bKomp" hidden><i></i><span id="kompt">Kompass</span></button>
+  <button class="chip" id="bInfo" aria-label="Om appen"><svg viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M9 8.2v5M9 4.7v.1"/></svg></button>
+</div>
+
+<style>
+#kort,#res{background:var(--panel);border-radius:24px;padding:18px 18px 16px;position:relative;animation:upp .35s cubic-bezier(.2,.8,.2,1)}
+@keyframes upp{from{transform:translateY(24px);opacity:0}}
+#kort header{display:grid;grid-template-columns:minmax(0,1fr) 78px;gap:14px;align-items:start}
+#kort h2{font-size:28px;line-height:1.05;font-weight:700;letter-spacing:-.02em;padding-right:4px}
+#kort .land{color:var(--mute);margin-top:4px;font-size:15px}
+#kort .fakta{margin-top:10px;font-size:16px;line-height:1.4;max-width:46ch}
+#snitt{width:78px;height:78px;display:block}
+.tal{display:grid;grid-template-columns:repeat(3,minmax(0,auto));justify-content:space-between;gap:12px;margin-top:14px;padding-top:12px;border-top:1px solid var(--rule)}
+.tal b{display:block;font-size:20px;line-height:1.15;font-weight:600;white-space:nowrap}
+.tal span{font-size:13.5px;color:var(--mute);line-height:1.25;display:block;margin-top:2px}
+#bStang{position:absolute;right:8px;top:-52px;width:44px;height:44px;border-radius:22px;background:#0b2831e6;display:grid;place-items:center}#bStang svg{width:16px;height:16px}
+#leta{background:#0b2831f2;border-radius:22px;min-height:44px;display:flex;align-items:center;justify-content:space-between;gap:12px;padding:0 6px 0 18px;font-size:16px}
+#leta button{min-height:36px;padding:0 14px;border-radius:18px;background:var(--panel2);font-weight:600;font-size:15px}
+</style>
+<div id="botten" hidden>
+  <div id="leta" hidden><span id="letat"></span><button id="bLetaSlut">Avbryt</button></div>
+  <article id="kort" hidden aria-live="polite">
+    <button id="bStang" aria-label="Stäng"><svg viewBox="0 0 16 16" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M3 3l10 10M13 3L3 13"/></svg></button>
+    <header><div><h2 id="kNamn"></h2><p class="land" id="kLand"></p></div>
+    <svg id="snitt" viewBox="-50 -50 100 100" aria-hidden="true"><circle r="46" fill="#14566b"/><circle r="25.1" fill="#b8402a"/><circle r="8.8" fill="#ffb08a"/><line id="korda" x1="0" y1="-46" stroke="#fff" stroke-width="2.6"/><circle cx="0" cy="-46" r="3.6" fill="#fff"/><circle id="kmal" r="3.8" fill="#fff" stroke="#0b2831" stroke-width="1.4"/></svg></header>
+    <p class="fakta" id="kFakta"></p>
+    <div class="tal num"><div><b id="kRakt"></b><span id="kVia"></span></div><div><b id="kYta"></b><span>längs ytan</span></div><div><b id="kTid"></b><span id="kDygn"></span></div></div>
+  </article>
+  <nav id="dock"><div class="seg"><button id="mUt" aria-pressed="true">Utforska</button><button id="mSp" aria-pressed="false">Spela</button></div>
+  <button id="bSok" aria-label="Sök plats"><svg viewBox="0 0 22 22" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><circle cx="9.5" cy="9.5" r="6.5"/><path d="M14.5 14.5 20 20"/></svg></button></nav>
+</div>
+
+<style>
+#fraga{position:fixed;top:calc(12px + var(--t));left:var(--l);right:var(--r);text-align:center;pointer-events:none}
+#fraga .rad{display:flex;justify-content:space-between;align-items:center;min-height:44px;font-weight:600;font-size:15px}
+#fraga .rad button{pointer-events:auto}
+#fraga h2{font-size:clamp(34px,10vw,48px);line-height:1;letter-spacing:-.03em;font-weight:700;margin-top:2px;text-shadow:0 1px 18px #04151b}
+#fraga p{font-size:17px;margin-top:10px;text-shadow:0 1px 10px #04151b}
+#fraga small{display:block;color:var(--mute);font-size:16px;margin-top:6px}
+#spelb{position:fixed;left:var(--l);right:var(--r);bottom:calc(18px + var(--b));display:grid;justify-items:center;gap:10px;pointer-events:none}
+#spelb>*{pointer-events:auto;width:100%;max-width:440px}
+#bLas{min-height:64px;border-radius:32px;font-size:20px}
+#res .topp{display:flex;align-items:baseline;justify-content:space-between;gap:12px}
+#res .topp b{font-size:46px;line-height:1;font-weight:700;letter-spacing:-.03em}#res .topp span{font-size:20px;font-weight:600;color:var(--acc);white-space:nowrap}
+#res p{margin:8px 0 14px;font-size:16px}
+#res .btn{width:100%}
+</style>
+<div id="fraga" hidden><div class="rad"><span id="fRunda" class="num"></span><button class="chip" id="bAvsluta">Avsluta</button></div>
+  <p id="fPeka">Peka mot</p><h2 id="fNamn"></h2><small id="fLand"></small></div>
+<div id="spelb" hidden>
+  <button class="btn" id="bLas">Lås riktningen</button>
+  <article id="res" hidden aria-live="polite"><div class="topp"><b id="rGrad" class="num"></b><span id="rPo" class="num"></span></div><p id="rText"></p><button class="btn" id="bNasta">Nästa</button></article>
+</div>
+
+<style>
+.ark{position:fixed;inset:0;display:grid;align-items:end;justify-items:center;background:#020b0f99;z-index:5}
+.ark.klar{background:none;pointer-events:none}.ark.klar>div{pointer-events:auto}
+.ark>div{width:100%;max-width:520px;max-height:min(86%,760px);background:var(--panel);border-radius:28px 28px 0 0;padding:22px var(--r) calc(22px + var(--b)) var(--l);display:flex;flex-direction:column;animation:upp .3s cubic-bezier(.2,.8,.2,1);overflow:auto}
+.ark h2{font-size:30px;line-height:1.05;letter-spacing:-.025em;font-weight:700;padding-right:52px}
+.ark .x{position:absolute;right:calc(var(--r) - 6px);width:44px;height:44px;display:grid;place-items:center;border-radius:22px;background:var(--panel2);align-self:flex-end;margin-top:-6px}
+.ark .huv{position:relative}.ark .huv .x{right:0;top:0;margin:-4px 0 0}
+.ark .x svg{width:16px;height:16px}
+.ark p{margin-top:12px;max-width:52ch}.ark p.m{color:var(--mute)}
+.ark .btn{width:100%;margin-top:12px;flex:none}
+#sokf{margin-top:16px;height:52px;border-radius:16px;border:0;background:var(--panel2);padding:0 18px;font-size:17px;width:100%;flex:none}
+#sokf::placeholder{color:var(--mute)}
+#lista{list-style:none;margin:10px 0 0;padding:0;overflow:auto;flex:1;min-height:240px}
+#lista button{width:100%;display:grid;grid-template-columns:22px minmax(0,1fr) auto;gap:12px;align-items:center;min-height:56px;text-align:left;border-bottom:1px solid var(--rule)}
+#lista b{font-weight:600;display:block;line-height:1.2}#lista small{font-size:14px;color:var(--mute)}
+#lista svg{width:18px;height:18px}
+.spel{display:flex;gap:8px;margin-top:8px}.spel button{flex:1;min-height:52px;border-radius:16px;background:var(--panel2);font-weight:700;font-size:20px}
+.spel button[aria-pressed=true]{background:var(--ink);color:var(--bg)}
+.vx{display:flex;align-items:center;justify-content:space-between;gap:16px;min-height:60px;margin-top:12px;width:100%;text-align:left}
+.vx i{width:52px;height:32px;border-radius:16px;background:var(--panel2);position:relative;flex:none;transition:background .2s}.vx i::after{content:"";position:absolute;left:4px;top:4px;width:24px;height:24px;border-radius:50%;background:var(--ink);transition:transform .2s}
+.vx[aria-checked=true] i{background:var(--acc)}.vx[aria-checked=true] i::after{transform:translateX(20px)}
+#sTot{font-size:64px;line-height:1;font-weight:700;letter-spacing:-.04em;margin-top:8px}
+.varv{margin-top:14px;display:grid;gap:10px}
+.varv div{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:2px 12px;font-size:15px}.varv div>i{grid-column:1/-1;height:8px;border-radius:4px;background:var(--panel2);overflow:hidden}.varv i>i{display:block;height:100%;background:var(--acc);border-radius:4px}
+.kal{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.kalgrad{font-size:44px;font-weight:700;letter-spacing:-.03em;line-height:1;margin-top:14px}
+#plant{position:fixed;inset:0;display:grid;place-content:center;justify-items:center;text-align:center;padding:24px;background:#04151bcc;z-index:4;gap:22px}
+#plant p{font-size:24px;line-height:1.2;font-weight:600;max-width:18ch}
+#plant .mob{width:74px;height:138px;border:4px solid var(--ink);border-radius:18px;animation:lut 2.6s ease-in-out infinite alternate}
+@keyframes lut{from{transform:perspective(420px) rotateX(10deg)}to{transform:perspective(420px) rotateX(68deg)}}
+#brod{position:fixed;left:50%;top:calc(70px + var(--t));transform:translateX(-50%);background:var(--ink);color:var(--bg);font-weight:600;font-size:15px;line-height:1.3;border-radius:18px;padding:11px 18px;width:max-content;max-width:min(400px,calc(100vw - 32px));z-index:9}
+</style>
+
+<div class="ark" id="aSok" hidden role="dialog" aria-modal="true" aria-labelledby="sokh"><div><div class="huv"><h2 id="sokh"></h2><button class="x" aria-label="Stäng"></button></div><input id="sokf" type="search" autocomplete="off" aria-label="Sök"><ul id="lista"></ul></div></div>
+
+<div class="ark" id="aSpel" hidden role="dialog" aria-modal="true" aria-labelledby="sph"><div><div class="huv"><h2 id="sph">Gissa riktningen</h2><button class="x" aria-label="Stäng"></button></div>
+  <p>Glaset blir frostat och du får en plats. Peka dit du tror att den ligger, rakt genom jorden, och lås. Varje fel grad kostar poäng.</p>
+  <p class="m" id="bastp" hidden></p>
+  <p style="font-weight:600">Antal spelare</p><div class="spel" id="antal"><button>1</button><button>2</button><button>3</button><button>4</button></div>
+  <button class="vx" id="vx" role="switch" aria-checked="true"><span><b>Visa väderstreck</b><br><span style="color:var(--mute);font-size:15px">Stäng av för en svårare runda</span></span><i></i></button>
+  <button class="btn" id="bSpela">Starta spelet</button></div></div>
+
+<div class="ark" id="aByt" hidden role="dialog" aria-modal="true" aria-labelledby="byth"><div><h2 id="byth"></h2><p id="bytp"></p><button class="btn" id="bRedo">Redo</button></div></div>
+
+<div class="ark" id="aSlut" hidden role="dialog" aria-modal="true" aria-labelledby="sluth"><div><div class="huv"><h2 id="sluth"></h2><button class="x" aria-label="Stäng"></button></div><div id="sTot" class="num"></div><p class="m" id="sUnder" style="margin-top:6px"></p><div class="varv num" id="varv"></div><button class="btn" id="bIgen">Spela igen</button><button class="btn alt" id="bKop">Kopiera resultatet</button></div></div>
+
+<div class="ark klar" id="aKal" hidden role="dialog" aria-labelledby="kalh"><div style="box-shadow:0 -12px 40px #020b0f"><div class="huv"><h2 id="kalh">Ställ in kompassen</h2><button class="x" aria-label="Stäng"></button></div>
+  <p id="kalp">Kompassen störs lätt av metall inomhus. Rikta mobilens baksida mot något du vet var det ligger och tryck, eller dra bilden i sidled.</p>
+  <div class="kalgrad num" id="kalg"></div>
+  <div class="kal"><button class="btn alt" id="kNorr">Här är norr</button><button class="btn alt" id="kSol">Här är solen</button></div>
+  <button class="btn" id="kKlar">Klart</button><button class="btn alt" id="kAter" hidden>Använd mobilens kompass igen</button></div></div>
+
+<div class="ark" id="aInfo" hidden role="dialog" aria-modal="true" aria-labelledby="infh"><div><div class="huv"><h2 id="infh">Så fungerar det</h2><button class="x" aria-label="Stäng"></button></div>
+  <p>Du står på ytan av ett genomskinligt klot. Appen räknar ut var en rak linje från dig, i mobilens riktning, kommer ut på andra sidan.</p>
+  <p>Nära platser ligger strax under horisonten. Var 5&nbsp;000:e kilometer längs ytan motsvarar 22,5 grader neråt, så rakt ner är 20&nbsp;000 km bort. Ringarna i golvet visar avstånden.</p>
+  <p>Kontinenterna är spegelvända jämfört med en karta. Så ser jorden ut inifrån.</p>
+  <p>Dag, natt och solens läge stämmer just nu. Kompassen korrigeras från magnetisk till geografisk nordriktning där du står.</p>
+  <p class="m">Satellitbilder: NASA Blue Marble och Earth at Night. Kustlinjer och gränser: Natural Earth. Städer: GeoNames. Magnetfält: World Magnetic Model 2025.</p>
+  <p><claude-share></claude-share></p></div></div>
+
+<div id="plant" hidden><div class="mob"></div><p id="plantt">Håll mobilen plant framför dig</p><button class="btn alt" id="bHoppa">Hoppa över</button></div>
+<div id="brod" role="status" hidden></div>
+
+<script src="platser.js"></script>
+<script src="missvisning.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
